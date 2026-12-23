@@ -1,0 +1,6 @@
+# reports, backups and logs describe this PC's weak points: never publish
+output/
+# secrets (NVD API key)
+.env
+# per-machine Claude Code settings
+.claude/settings.local.json
