@@ -1508,13 +1508,21 @@ if (-not $SkipEventLogs) {
         if ($d['TaskName'] -notlike '\Microsoft\*') { Flag 'Low' $T_PE 'T1053.005 Task registered' $d['TaskName'] "Registered $($e.TimeCreated) by $($d['UserContext'])" 'New tasks right after opening a file/download are a red flag. Cross-check with the scheduled task list.' }
     }
     Inv $T_PE 'Tasks registered recently (event 106)' $newTaskRows
-    $seenSb = [System.Collections.Generic.HashSet[string]]::new(); $cdxmlSb = 0
+    # A long script is logged in several parts (MessageNumber/MessageTotal) that arrive in any order: rebuild each
+    # script from all its parts before judging it, so a later part without the CDXML marker isn't flagged alone
+    $sbParts = [ordered]@{}; $cdxmlSb = 0
     foreach ($e in (Get-Evt 'Microsoft-Windows-PowerShell/Operational' @(4104) 1000 3)) {
         $d = Get-EvtData $e
-        if ($d['ScriptBlockId'] -and -not $seenSb.Add($d['ScriptBlockId'])) { continue }  # one finding per script, not per logged part
+        $id = if ($d['ScriptBlockId']) { $d['ScriptBlockId'] } else { [string]$e.RecordId }
+        if (-not $sbParts.Contains($id)) { $sbParts[$id] = [System.Collections.Generic.List[object]]::new() }
+        $sbParts[$id].Add([pscustomobject]@{ N = [int]$d['MessageNumber']; Text = $d['ScriptBlockText']; Time = $e.TimeCreated })
+    }
+    foreach ($parts in $sbParts.Values) {  # one finding per script, not per logged part
+        $sorted = @($parts | Sort-Object N -Unique)
+        $text = -join @($sorted | ForEach-Object { $_.Text })
         # shortcut: text match is spoofable, so these are summarised below rather than dropped
-        if ($d['ScriptBlockText'] -match '__cmdletization_|PowerShell\.Cmdletization') { $cdxmlSb++; continue }
-        Flag 'High' $T_EX 'T1059.001 Suspicious PowerShell (Windows-flagged)' "Script block $($e.TimeCreated)" (Get-ShortText $d['ScriptBlockText'] 350) 'Windows itself marked this script as suspicious. Identify where it came from (Path field in Event Viewer).'
+        if ($text -match '__cmdletization_|PowerShell\.Cmdletization') { $cdxmlSb++; continue }
+        Flag 'High' $T_EX 'T1059.001 Suspicious PowerShell (Windows-flagged)' "Script block $($sorted[0].Time)" (Get-ShortText $text 350) 'Windows itself marked this script as suspicious. Identify where it came from (Path field in Event Viewer).'
     }
     if ($cdxmlSb) { Flag 'Low' $T_EX 'T1059.001 Suspicious PowerShell (Windows-flagged)' "$cdxmlSb CDXML module wrapper(s)" 'PowerShell auto-generates these when built-in Net*/Defender cmdlets load (this scan does too). Usually benign.' 'Only investigate if they appear at times nobody was running PowerShell tools.' }
     foreach ($e in (Get-Evt 'Microsoft-Windows-Bits-Client/Operational' @(59) 300)) {

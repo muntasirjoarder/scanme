@@ -9,9 +9,12 @@ blindly: the same signal is a false positive here and a compromise elsewhere.
 |---|---|---|
 | T1059.001 script blocks starting `if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage')`, `trap{exit 1};$env:PSModulePath=$PSHOME`, `function Write-Result($Json)`, `$PSDefaultParameterValues['Out-File:Encoding']` | Claude Code's own PowerShell tool wrappers | times match a Claude session |
 | T1059.001 "CDXML module wrapper(s)" (Low) and script blocks full of `__cmdletization_` / `Export-ModuleMember -Function 'Update-NetIPsecRule'` | PowerShell generates these when built-in Net*/Defender cmdlets load - the scan itself does | - |
-| T1059/T1036 Suspicious process with parent `claude.exe` / `-EncodedCommand` | the Claude session that ran the scan | parent chain |
+| T1059/T1036 Suspicious process with parent `claude.exe` / `-EncodedCommand`, or parent `cmd.exe` running `chcp 65001 & powershell ... $__claudeCodeScript` | the Claude session that ran the scan | parent chain |
+| T1059.001 script blocks starting `# Shared helpers for the pc-space-speed scripts` | the pc-space-speed skill's own `Lib.ps1` | 4104 Path field = `...\pc-space-speed\scripts\Lib.ps1`; time matches a run |
+| T1059.001 script block `$Res = 0 $InboxIMEs = (@( '{0000897b-...` | Windows Compatibility Telemetry checking input methods | 4688: powershell.exe parent `C:\Windows\System32\CompatTelRunner.exe` |
 | T1219/T1105 Dual-use tool: `BCDEDIT.EXE` | the scan runs bcdedit (elevated) | last-run time = previous scan |
-| Dual-use tool: `WEVTUTIL.EXE`, `VSSADMIN.EXE` | only if something ran them during a fix session (the skill's scripts no longer do) | time matches a session |
+| Dual-use tool: `WEVTUTIL.EXE`, `VSSADMIN.EXE` | uninstallers run `wevtutil um <manifest>` (e.g. Parsec); otherwise only a fix session (the skill's scripts no longer do) | 4688 at the Prefetch time: parent is an uninstaller; time matches `uninstall-*.log` |
+| T1204.002 `%APPDATA%\npm\<tool>.cmd` / `.ps1` | npm's generated launchers for global packages (e.g. `codex` = `@openai/codex`) | `npm ls -g --depth=0` lists the package |
 | T1053.005 Task registered `pss-asuser-*` / `pss-uninstall-*` (Low) | the skill's temporary limited-rights task (AsUser.ps1) | name |
 | T1204.002 Unsigned program executed `%TEMP%\_iu*.tmp` | Inno Setup uninstallers run a temp copy of themselves | time matches an uninstall in `output\uninstall-*.log` |
 | T1547.001 Run key / T1546.015 COM / unsigned process under `\WindowsApps\` (Teams, Paint, Widgets) | Store (MSIX) apps are package-signed; Authenticode check says NotSigned | path is `C:\Program Files\WindowsApps\` or a `%LOCALAPPDATA%\Microsoft\WindowsApps` alias |
