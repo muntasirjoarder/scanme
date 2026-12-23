@@ -38,7 +38,7 @@ There are two ways to use them:
   pending-updates list and app updates.
 - Optional: a free [NVD API key](https://nvd.nist.gov/developers/request-an-api-key) (CVE lookups are about 10×
   faster with one).
-- Optional: [Sysmon](https://learn.microsoft.com/sysinternals/downloads/sysmon) makes the beacon monitor exact.
+- Optional: [Sysmon](https://learn.microsoft.com/sysinternals/downloads/sysmon) adds exact connection and DNS records to the beacon monitor (for whatever its settings file logs).
 - Optional: Claude Code, for the skills.
 
 ## Download

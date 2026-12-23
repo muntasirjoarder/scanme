@@ -13,7 +13,7 @@
     failed attempts, and TIME_WAIT = connections that just closed, which catches short beacons),
     which program owns it, whether that program is signed, the DNS name behind the IP, and whether
     you were idle at the time. If Sysmon is installed (recommended) its exact connection (ID 3) and
-    DNS (ID 22) events for the same window are used instead - nothing is missed then.
+    DNS (ID 22) events for the same window are added - exact for whatever its config logs.
 
     Analysis: groups traffic per program + destination, measures how regular the timing is,
     and scores each group. Output: HTML report + CSV findings + raw capture CSV (re-analysable).
@@ -479,8 +479,10 @@ function Invoke-Analysis([object[]]$Inst, [datetime]$From, [datetime]$To, [strin
         }
     }
     if ($sys3.Count -gt 0) {
-        $source = "Sysmon event 3 ($($sys3.Count) connections) - exact"
-        $Inst = foreach ($e in $sys3) {
+        # Sysmon logs only what its config includes (e.g. SwiftOnSecurity: user folders, LOLBins, risky ports), so its exact
+        # records replace the sampled row for the same connection and the sampled rows for everything else are kept
+        $source = "Polling every $IntervalSeconds s + Sysmon event 3 ($($sys3.Count) connections, exact for the programs its config logs)"
+        $sysInst = foreach ($e in $sys3) {
             $h = @{}; foreach ($dd in ([xml]$e.ToXml()).Event.EventData.Data) { $h[[string]$dd.Name] = [string]$dd.'#text' }
             if ($h['Initiated'] -ne 'true') { continue }
             $ip = $h['DestinationIp'] -replace '^::ffff:', ''
@@ -491,7 +493,9 @@ function Invoke-Analysis([object[]]$Inst, [datetime]$From, [datetime]$To, [strin
                 Signature = $sig.Status; Signer = $sig.Signer; Services = ''; RemoteAddress = $ip; RemotePort = [int]$h['DestinationPort']; LocalPort = [int]$h['SourcePort']
                 Established = $true; TimeWaitOnly = $false; IdleAtStart = $false; Preexisting = $false; Samples = 1; Names = $h['DestinationHostname']; Source = 'sysmon' }
         }
-        $Inst = @($Inst)
+        $sysKeys = [System.Collections.Generic.HashSet[string]]::new()
+        foreach ($s in @($sysInst)) { [void]$sysKeys.Add("$($s.LocalPort)|$($s.RemoteAddress)|$($s.RemotePort)") }
+        $Inst = @(@($Inst) | Where-Object { -not $sysKeys.Contains("$($_.LocalPort)|$(([string]$_.RemoteAddress) -replace '^::ffff:', '')|$($_.RemotePort)") }) + @($sysInst)
     }
 
     # Normalise types (CSV import gives strings)
@@ -622,6 +626,7 @@ function Invoke-Analysis([object[]]$Inst, [datetime]$From, [datetime]$To, [strin
     elseif ($nM -gt 0) { $verdict = "$nM item(s) to review. Most will be legitimate updaters or sync clients - confirm each program." }
     $cov = ''
     if ($sys3.Count -eq 0) { $cov = "Sampled every $IntervalSeconds s, so very short connections can be missed (TIME_WAIT tracking recovers most). Install Sysmon for complete, exact capture next time." }
+    else { $cov = "Sysmon's exact records were used for the programs its settings file logs; other programs were sampled every $IntervalSeconds s, so their very short connections can be missed." }
     if (-not $isAdmin) { $cov += ' Not elevated: some connections could not be tied to a program.' }
 
     $htmlPath = Join-Path $OutDir "Beacon-Report-$env:COMPUTERNAME-$stamp.html"
