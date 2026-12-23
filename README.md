@@ -225,3 +225,7 @@ output/                           your reports, backups and logs (git-ignored, c
 Provided as is, without warranty. The reports are read-only. The fix scripts do change Windows settings,
 uninstall apps and delete cache files when run with `-Apply`. Read what each dry run shows, and back up first.
 These tools don't replace antivirus software or a professional incident response.
+
+## License
+
+[MIT](LICENSE): free to use, change and share, including commercially, as long as the copyright notice is kept.
