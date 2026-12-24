@@ -380,7 +380,7 @@ $procCache = @{}
 $svcByPid  = @{}
 $buffer    = [System.Collections.Generic.List[object]]::new()
 $started   = Get-Date
-$stamp     = $started.ToString('yyyyMMdd-HHmm')
+$stamp     = $started.ToString('yyyyMMdd-HHmmss')   # seconds: two runs started in the same minute must not share files
 New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
 $captureCsv = Join-Path $OutDir "Beacon-Capture-$env:COMPUTERNAME-$stamp.csv"
 
@@ -417,9 +417,13 @@ function Close-Instance($i) {
 }
 function Save-Buffer {
     if ($buffer.Count -eq 0) { return }
-    $buffer | Select-Object @{ n = 'Start'; e = { $_.Start.ToString('o') } }, @{ n = 'End'; e = { $_.End.ToString('o') } }, Pid, Process, Path, Signature, Signer, Services, RemoteAddress, RemotePort, LocalPort, Established, TimeWaitOnly, IdleAtStart, Preexisting, Samples, Names, Source |
-        Export-Csv -LiteralPath $captureCsv -NoTypeInformation -Encoding UTF8 -Append
-    $buffer.Clear()
+    # a locked file (open in Excel, antivirus) must not end a long watch: keep the rows and retry at the next flush
+    try {
+        $buffer | Select-Object @{ n = 'Start'; e = { $_.Start.ToString('o') } }, @{ n = 'End'; e = { $_.End.ToString('o') } }, Pid, Process, Path, Signature, Signer, Services, RemoteAddress, RemotePort, LocalPort, Established, TimeWaitOnly, IdleAtStart, Preexisting, Samples, Names, Source |
+            Export-Csv -LiteralPath $captureCsv -NoTypeInformation -Encoding UTF8 -Append -ErrorAction Stop
+        $buffer.Clear()
+    }
+    catch { Write-Host "  ! Could not write the capture file, will retry: $($_.Exception.Message)" -ForegroundColor Yellow }
 }
 
 # ------------------------------------------------------------------ analysis
@@ -749,7 +753,7 @@ if ($AnalyzeCsv) {
 $end = $started.AddHours($Hours)
 Write-Banner 'Network beacon monitor  -  watching for malware calling home' ("$env:COMPUTERNAME  |  until $($end.ToString('ddd HH:mm'))  |  every $IntervalSeconds s  |  Ctrl+C = stop and report")
 if (-not $isAdmin) { Write-Host '  ! Not elevated - some connections will not be tied to a program. Re-run as Administrator for best results.' -ForegroundColor Yellow }
-if (Get-WinEvent -ListLog 'Microsoft-Windows-Sysmon/Operational' -ErrorAction SilentlyContinue) { Write-Host '  + Sysmon detected - its exact records will be used for the analysis.' -ForegroundColor Green }
+if (Get-WinEvent -ListLog 'Microsoft-Windows-Sysmon/Operational' -ErrorAction SilentlyContinue) { Write-Host '  + Sysmon detected - its exact records will be added to the analysis.' -ForegroundColor Green }
 else { Write-Host '  i Tip: Sysmon (Microsoft Sysinternals) makes this exact; without it short connections can slip between samples.' -ForegroundColor DarkGray }
 Write-Host '  i Use the PC normally and leave it on overnight - malware is easiest to spot when you are away.' -ForegroundColor DarkGray
 Write-Stat 'Raw capture' $captureCsv
